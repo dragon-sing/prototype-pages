@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="robots" content="noindex,nofollow">
+<title>复盘报告</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2026;--mute:#7a808a;--line:#e6e8ec;--acc:#2f6fed;--up:#d4380d;--dn:#2a9d5c;--warn:#fff4e5;--warnfg:#8a5300}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2026;--fg:#e4e6ea;--mute:#8d939d;--line:#2c3038;--acc:#6b9bff;--up:#ff7a59;--dn:#4cc38a;--warn:#3a2c14;--warnfg:#ffc56b}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 -apple-system,"PingFang SC","Noto Sans SC",Roboto,sans-serif;background:var(--bg);color:var(--fg);-webkit-tap-highlight-color:transparent}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) 0 0}
+nav{display:flex}
+nav a{flex:1;text-align:center;padding:12px 0;color:var(--mute);text-decoration:none;font-size:15px;border-bottom:2px solid transparent}
+nav a.on{color:var(--fg);font-weight:600;border-color:var(--acc)}
+main{padding:12px 12px 40px;max-width:900px;margin:0 auto}
+.banner{margin:8px 12px 0;padding:8px 12px;border-radius:8px;background:var(--warn);color:var(--warnfg);font-size:13px}
+.banner a{color:inherit;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.date{font-weight:600}
+.wk{color:var(--mute);font-weight:400;margin-left:6px;font-size:13px}
+.hl{font-size:13px;color:var(--mute);margin:4px 0 8px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-block;padding:4px 12px;border-radius:14px;border:1px solid var(--line);color:var(--fg);text-decoration:none;font-size:13px;background:transparent}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.mute{color:var(--mute);font-size:13px}
+.empty{text-align:center;color:var(--mute);padding:40px 0}
+.dayhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.dayhead .date{flex:1;text-align:center}
+.arrow{padding:6px 12px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none}
+.arrow.off{visibility:hidden}
+iframe{width:100%;height:calc(100vh - 150px);border:1px solid var(--line);border-radius:10px;background:#fff}
+input[type=search],input[type=password]{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:16px}
+button{padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:14px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.stock{font-weight:600}
+.code{color:var(--mute);font-size:13px;margin-left:6px}
+.hit{border-top:1px solid var(--line);padding:8px 0 0;margin-top:8px;font-size:13px}
+.hit a{color:var(--acc);text-decoration:none}
+.kv{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:4px;color:var(--fg)}
+.kv span b{color:var(--mute);font-weight:400;margin-right:3px}
+.ev{display:flex;gap:8px;font-size:13px;padding:3px 0}
+.ev .d{color:var(--mute);width:42px;flex:none}
+.tag{font-size:12px;padding:0 6px;border-radius:4px;border:1px solid var(--line);white-space:nowrap;flex:none;align-self:flex-start}
+.tag.t1{color:var(--up);border-color:var(--up)}
+.tag.t2{color:#fff;background:var(--up);border-color:var(--up)}
+ol{padding-left:20px}ol li{margin:4px 0}
+code{background:var(--line);padding:0 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <nav>
+    <a href="#/" data-r="days">日期</a>
+    <a href="#/search" data-r="search">搜股票</a>
+    <a href="#/pool" data-r="pool">突破池</a>
+    <a href="#/settings" data-r="settings">设置</a>
+  </nav>
+</header>
+<div id="banner"></div>
+<main id="main"></main>
+<script>
+'use strict';
+const REPO = 'dragon-sing/stock-reports';
+// ?api= 只在本机测试时生效：线上页面若允许改接口地址，别人发个链接就能把 token 发到他的服务器
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const API = (LOCAL && new URLSearchParams(location.search).get('api')) || 'https://api.github.com';
+const CACHE = 'reports-v1';
+const KINDS = ['午间', '突破池', '复盘'];
+const WEEK = '日一二三四五六';
+const $main = document.getElementById('main');
+const $banner = document.getElementById('banner');
+let IDX = null, IDX_FROM = '';   // IDX_FROM: 'net' | 'cache:<时间>'
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const token = () => localStorage.getItem('gh_token') || '';
+const wk = d => '周' + WEEK[new Date(d + 'T12:00:00').getDay()];
+
+function banner(html) { $banner.innerHTML = html ? `<div class="banner">${html}</div>` : ''; }
+
+class HttpError extends Error { constructor(status) { super('HTTP ' + status); this.status = status; } }
+
+// 读私有仓库里的文件：先网络，失败再用缓存。返回 {text, from}
+async function getFile(path, {preferCache = false} = {}) {
+  const url = `${API}/repos/${REPO}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+  const cache = 'caches' in window ? await caches.open(CACHE) : null;
+  const cached = async () => {
+    if (!cache) return null;
+    const r = await cache.match(url);
+    return r ? {text: await r.text(), from: 'cache:' + (r.headers.get('x-saved') || '')} : null;
+  };
+  if (preferCache) { const c = await cached(); if (c) return c; }
+  if (!token()) { const c = await cached(); if (c) return c; throw new HttpError(0); }
+  try {
+    const r = await fetch(url, {headers: {Accept: 'application/vnd.github.raw', Authorization: 'Bearer ' + token()}, cache: 'no-store'});
+    if (!r.ok) throw new HttpError(r.status);
+    const text = await r.text();
+    if (cache) await cache.put(url, new Response(text, {headers: {'x-saved': new Date().toLocaleString('zh-CN', {hour12: false})}}));
+    return {text, from: 'net'};
+  } catch (e) {
+    const c = await cached();
+    if (c) { c.error = e; return c; }
+    throw e;
+  }
+}
+
+function explain(e) {
+  if (e && e.status === 0) return '还没填 GitHub token，<a href="#/settings">去设置</a>。';
+  if (e && (e.status === 401 || e.status === 403)) return 'token 无效或已过期，<a href="#/settings">去设置重新填</a>。';
+  if (e && e.status === 404) return '读不到仓库：token 可能没勾选 stock-reports 仓库的权限，<a href="#/settings">去设置</a>。';
+  return '网络不通（国内访问 GitHub 偶尔会断），稍后重新打开或点设置里的「刷新」。';
+}
+
+async function loadIndex(force) {
+  if (IDX && !force) return IDX;
+  try {
+    const r = await getFile('index.json');
+    IDX = JSON.parse(r.text); IDX_FROM = r.from;
+    banner(r.error ? explain(r.error) + `显示的是 ${esc(r.from.slice(6))} 缓存的内容。` : '');
+  } catch (e) {
+    banner(explain(e));
+    IDX = null;
+  }
+  return IDX;
+}
+
+// ---------------------------------------------------------------- 页面
+function viewDays(idx) {
+  if (!idx.days.length) return '<div class="empty">仓库里还没有报告</div>';
+  return idx.days.map(d => `
+    <div class="card">
+      <div class="date">${esc(d.date)}<span class="wk">${wk(d.date)}</span></div>
+      ${d.headline ? `<div class="hl">${esc(d.headline)}</div>` : ''}
+      <div class="chips">${KINDS.filter(k => d.reports[k]).map(k =>
+        `<a class="chip" href="#/day/${d.date}/${encodeURIComponent(k)}">${k}</a>`).join('')}</div>
+    </div>`).join('') + `<p class="mute">索引更新于 ${esc(idx.updated)}</p>`;
+}
+
+async function viewDay(idx, date, kind) {
+  const i = idx.days.findIndex(d => d.date === date);
+  const day = idx.days[i];
+  if (!day) return '<div class="empty">没有这一天的报告</div>';
+  if (!day.reports[kind]) kind = KINDS.find(k => day.reports[k]);
+  const newer = idx.days[i - 1], older = idx.days[i + 1];
+  const link = d => d ? `#/day/${d.date}/${encodeURIComponent(d.reports[kind] ? kind : KINDS.find(k => d.reports[k]))}` : '#';
+  const head = `
+    <div class="dayhead">
+      <a class="arrow ${older ? '' : 'off'}" href="${link(older)}">‹ 前一天</a>
+      <span class="date">${esc(date)}<span class="wk">${wk(date)}</span></span>
+      <a class="arrow ${newer ? '' : 'off'}" href="${link(newer)}">后一天 ›</a>
+    </div>
+    <div class="chips" style="margin-bottom:10px">${KINDS.filter(k => day.reports[k]).map(k =>
+      `<a class="chip ${k === kind ? 'on' : ''}" href="#/day/${date}/${encodeURIComponent(k)}">${k}</a>`).join('')}</div>`;
+  $main.innerHTML = head + '<div class="empty">加载中…</div>';
+  try {
+    const r = await getFile(day.reports[kind]);
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', '');
+    frame.srcdoc = r.text;
+    $main.innerHTML = head;
+    $main.appendChild(frame);
+    return null;
+  } catch (e) {
+    return head + `<div class="empty">${explain(e)}</div>`;
+  }
+}
+
+function norm(s) { return String(s).replace(/\s+/g, '').toUpperCase(); }
+
+function viewSearch(idx, q) {
+  const box = `<input type="search" id="q" placeholder="代码或名称，如 600887 / 伊利" value="${esc(q)}" autocomplete="off">`;
+  q = norm(q || '');
+  if (!q) return box + '<p class="mute">搜它在所有午间、突破池、复盘报告里出现过的每一行。</p>';
+  const groups = new Map();
+  for (const r of idx.rows) {
+    const [ti, code, name] = r;
+    if (!(code.startsWith(q) || norm(name).includes(q))) continue;
+    const key = code || name;
+    if (!groups.has(key)) groups.set(key, {code, name, hits: []});
+    groups.get(key).hits.push(r);
+  }
+  if (!groups.size) return box + '<div class="empty">没搜到</div>';
+  const out = [...groups.values()].slice(0, 30).map(g => {
+    g.hits.sort((a, b) => idx.tables[b[0]].date.localeCompare(idx.tables[a[0]].date));
+    return `<div class="card"><span class="stock">${esc(g.name)}</span><span class="code">${esc(g.code)}</span>
+      ${idx.pool[g.code] ? ` <a class="chip" href="#/pool/${g.code}">突破池记录</a>` : ''}
+      ${g.hits.slice(0, 60).map(r => {
+        const t = idx.tables[r[0]];
+        const cells = r.slice(3);
+        return `<div class="hit"><a href="#/day/${t.date}/${encodeURIComponent(t.kind)}">${esc(t.date.slice(5))} · ${esc(t.kind)}</a>
+          <span class="mute">${esc(t.section)}</span>
+          <div class="kv">${t.head.map((h, i) => cells[i] && !['代码', '名称', '证券'].includes(h)
+            ? `<span><b>${esc(h)}</b>${esc(cells[i])}</span>` : '').join('')}</div></div>`;
+      }).join('')}</div>`;
+  }).join('');
+  return box + out + (groups.size > 30 ? `<p class="mute">只显示前 30 只，请输入更精确的关键词</p>` : '');
+}
+
+const EVT = {'进池': ['', '进池'], '上午触发': ['t1', '上午触发'], '收盘突破': ['t2', '收盘突破']};
+
+function poolCard(code, p) {
+  return `<div class="card"><span class="stock">${esc(p.name)}</span><span class="code">${esc(code)}</span>
+    <a class="chip" style="float:right" href="#/search?q=${code}">全部记录</a>
+    <div style="margin-top:6px">${p.events.map(e => `<div class="ev"><span class="d">${esc(e.date.slice(5))}</span>
+      <span class="tag ${EVT[e.type][0]}">${EVT[e.type][1]}</span>
+      <span>突破价 ${esc(e.price)}${e.type === '进池' ? ' · 差 ' : ' · '}${esc(e.gap)}${e.note && e.note !== '已触发' ? ' · ' + esc(e.note) : ''}</span></div>`).join('')}</div></div>`;
+}
+
+function viewPool(idx, filter, one) {
+  if (one) return idx.pool[one] ? poolCard(one, idx.pool[one]) : '<div class="empty">这只没进过突破池</div>';
+  const f = filter || '全部';
+  const chips = ['全部', '触发过', '收盘突破过', '还没触发'].map(x =>
+    `<a class="chip ${x === f ? 'on' : ''}" href="#/pool?f=${encodeURIComponent(x)}">${x}</a>`).join('');
+  let list = Object.entries(idx.pool).map(([c, p]) => ({c, p, last: p.events[p.events.length - 1].date,
+    trig: p.events.some(e => e.type !== '进池'), close: p.events.some(e => e.type === '收盘突破')}));
+  if (f === '触发过') list = list.filter(x => x.trig);
+  if (f === '收盘突破过') list = list.filter(x => x.close);
+  if (f === '还没触发') list = list.filter(x => !x.trig);
+  list.sort((a, b) => b.last.localeCompare(a.last) || (b.trig - a.trig));
+  return `<div class="chips" style="margin-bottom:10px">${chips}</div><p class="mute">${list.length} 只 · 进池 = 当天收盘进预突破池；上午触发 = 次日上午最高价过突破价；收盘突破 = 当天收盘后统计的已突破。只是规则筛选记录，不是买卖建议。</p>`
+    + list.map(x => poolCard(x.c, x.p)).join('');
+}
+
+function viewSettings() {
+  const has = !!token();
+  return `<div class="card">
+    <div class="stock">GitHub token</div>
+    <p class="mute">${has ? '已保存（只存在这台手机的浏览器里）。' : '还没填。'}报告在私有仓库 ${REPO}，需要一个只读 token 才能读。</p>
+    <input type="password" id="tk" placeholder="github_pat_…" autocomplete="off">
+    <div class="row"><button class="pri" id="save">保存</button><button id="clear">清除 token 和缓存</button><button id="refresh">刷新</button></div>
+    <p class="mute" id="msg">${IDX ? '当前数据：' + (IDX_FROM === 'net' ? '刚从 GitHub 拉取' : esc(IDX_FROM.slice(6)) + ' 的缓存') + '，索引更新于 ' + esc(IDX.updated) : ''}</p>
+  </div>
+  <div class="card"><div class="stock">怎么生成 token（约 2 分钟）</div><ol class="mute">
+    <li>浏览器登录 github.com（dragon-sing），打开 <code>github.com/settings/personal-access-tokens/new</code></li>
+    <li>Token name 随便填，如「手机看报告」；Expiration 选 1 年（Custom → 一年后）</li>
+    <li>Repository access 选 <b>Only select repositories</b>，只勾 <b>stock-reports</b></li>
+    <li>Permissions → Repository permissions → <b>Contents</b> 选 <b>Read-only</b>（其他都不动）</li>
+    <li>点 Generate token，复制 <code>github_pat_</code> 开头那串，粘到上面保存</li>
+  </ol><p class="mute">这个 token 只能读这一个仓库，泄露了也改不了任何东西；过期后 app 会提示重新填。</p></div>
+  <div class="card mute">安卓 Chrome：右上角菜单 →「添加到主屏幕」，之后像 app 一样打开。</div>`;
+}
+
+function bindSettings() {
+  document.getElementById('save').onclick = async () => {
+    const v = document.getElementById('tk').value.trim();
+    if (!v) return;
+    localStorage.setItem('gh_token', v);
+    document.getElementById('msg').textContent = '验证中…';
+    const idx = await loadIndex(true);
+    const ok = idx && IDX_FROM === 'net';
+    $main.innerHTML = viewSettings(); bindSettings();
+    document.getElementById('msg').textContent = ok ? '可以读到了 ✓ 点上方「日期」开始看' : '保存了，但还读不到，看上方提示';
+  };
+  document.getElementById('clear').onclick = async () => {
+    localStorage.removeItem('gh_token');
+    if ('caches' in window) await caches.delete(CACHE);
+    IDX = null; banner('');
+    route();
+  };
+  document.getElementById('refresh').onclick = async () => { await loadIndex(true); route(); };
+}
+
+// ---------------------------------------------------------------- 路由
+async function route() {
+  const h = decodeURIComponent(location.hash.slice(1) || '/');
+  const [path, qs] = h.split('?');
+  const params = new URLSearchParams(qs || '');
+  const parts = path.split('/').filter(Boolean);
+  const r = parts[0] || 'days';
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (r === 'day' ? 'days' : r)));
+  if (r === 'settings') { $main.innerHTML = viewSettings(); bindSettings(); return; }
+  if (!IDX) { $main.innerHTML = '<div class="empty">加载中…</div>'; await loadIndex(); }
+  if (!IDX && !token()) { location.hash = '#/settings'; return; }      // 第一次打开：直接去填 token
+  if (!IDX) { $main.innerHTML = `<div class="empty">${$banner.textContent ? '' : '读不到数据'}</div>`; return; }
+  let html;
+  if (r === 'day') html = await viewDay(IDX, parts[1], parts[2] || '午间');
+  else if (r === 'search') html = viewSearch(IDX, params.get('q') || '');
+  else if (r === 'pool') html = viewPool(IDX, params.get('f'), parts[1]);
+  else html = viewDays(IDX);
+  if (html !== null) $main.innerHTML = html;
+  const q = document.getElementById('q');
+  if (q) {
+    q.oninput = () => { history.replaceState(null, '', '#/search?q=' + encodeURIComponent(q.value)); $main.querySelectorAll('.card,.empty,p').forEach(n => n.remove()); $main.insertAdjacentHTML('beforeend', viewSearch(IDX, q.value).replace(/^<input[^>]*>/, '')); };
+    if (!q.value) q.focus();
+  }
+  if (r !== 'day') window.scrollTo(0, 0);
+}
+
+window.addEventListener('hashchange', route);
+route();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
